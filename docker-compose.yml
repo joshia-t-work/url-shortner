@@ -1,0 +1,67 @@
+version: '3.8'
+
+services:
+  # The "File Cabinet" (Relational Data)
+  db:
+    image: postgres:15-alpine
+    container_name: url_db
+    environment:
+      POSTGRES_USER: user
+      POSTGRES_PASSWORD: password
+      POSTGRES_DB: shortener_db
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+
+  # The "Sticky Note" (Fast Cache)
+  redis:
+    image: redis:alpine
+    container_name: url_cache
+    ports:
+      - "6399:6379"
+
+  # The "Order Slip Hook" (Message Broker)
+  rabbitmq:
+    image: rabbitmq:3-management-alpine
+    container_name: url_events
+    ports:
+      - "5672:5672"   # RabbitMQ port
+      - "15672:15672" # Management UI port
+    volumes:
+      - rabbit_data:/var/lib/rabbitmq
+
+  api:
+    build: . # Tells Docker to look for a 'Dockerfile' in this folder
+    container_name: url_api
+    ports:
+      - "8080:8080"
+    depends_on:
+      - db
+      - redis
+      - rabbitmq
+    environment:
+      - DB_HOST=db
+      - REDIS_HOST=redis
+      - RABBIT_HOST=rabbitmq
+      - DB_URL=host=db port=5432 user=user password=password dbname=shortener_db sslmode=disable
+      - REDIS_URL=redis:6379
+      - RABBIT_URL=amqp://guest:guest@rabbitmq:5672/
+      - API_BASE_URL=http://localhost:8080
+
+  worker:
+    build: .
+    container_name: url_worker
+    # The worker doesn't need 'ports' because no one calls it; it calls the queue!
+    command: ["./worker-bin"]
+    depends_on:
+      - db
+      - rabbitmq
+    environment:
+      # The worker only needs the DB and RabbitMQ
+      - DB_URL=host=db port=5432 user=user password=password dbname=shortener_db sslmode=disable
+      - RABBIT_URL=amqp://guest:guest@rabbitmq:5672/
+
+volumes:
+  postgres_data:
+  rabbit_data:
